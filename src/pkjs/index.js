@@ -95,14 +95,14 @@ var CONFIG_HTML = '<!DOCTYPE html><html><head><meta charset="utf-8">' +
 '<div class="col"><label>Bottom-Right</label><select id="quadBR"><option value="0">Off</option><option value="1">Battery</option><option value="2">Steps</option><option value="3">Heart Rate</option><option value="4">Rain %</option><option value="5">Temperature</option><option value="6">Weather</option></select></div></div>' +
 '<h2>Colors</h2>' +
 '<label>Foreground (day)</label><div id="fgDayPicker" class="color-grid">'+COLOR_SWATCHES+'</div><input type="hidden" id="fgDay" value="255">' +
-'<label>Background (day)</label><div id="bgDayPicker" class="color-grid">'+COLOR_SWATCHES+'</div><input type="hidden" id="bgDay" value="0">' +
+'<label>Background (day)</label><div id="bgDayPicker" class="color-grid">'+COLOR_SWATCHES+'</div><input type="hidden" id="bgDay" value="192">' +
 '<div class="toggle-wrap"><label>Day/Night auto-switch</label><div id="toggleDayNight" class="toggle" onclick="toggle(this)"></div></div>' +
 '<div id="nightColors" class="night-section" style="display:none">' +
-'<label>Foreground (night)</label><div id="fgNightPicker" class="color-grid">'+COLOR_SWATCHES+'</div><input type="hidden" id="fgNight" value="0">' +
+'<label>Foreground (night)</label><div id="fgNightPicker" class="color-grid">'+COLOR_SWATCHES+'</div><input type="hidden" id="fgNight" value="192">' +
 '<label>Background (night)</label><div id="bgNightPicker" class="color-grid">'+COLOR_SWATCHES+'</div><input type="hidden" id="bgNight" value="255">' +
 '</div>' +
 '<div class="about">' +
-'<p><strong>Pebble Junkies v1.0</strong></p>' +
+'<p><strong>Pebble Junkies v2.0.0</strong></p>' +
 '<p>Vibe Coded by Adrian Chiang (with OpenCode)</p>' +
 '<p>Code is open sourced at github.com/ajack2001my/pebble-junkies</p>' +
 '</div>' +
@@ -273,6 +273,11 @@ function geocodeCity(city, callback) {
   req.send();
 }
 
+// PebbleKit JS must not send AppMessages until the 'ready' event has fired.
+Pebble.addEventListener('ready', function() {
+  console.log('PebbleKit JS ready');
+});
+
 // Opens the configuration page when the user requests it from the Pebble mobile app.
 // If cached settings exist, pre-populates the page. Otherwise requests settings from the watchface
 // and waits up to 3 seconds before falling back to defaults.
@@ -303,7 +308,7 @@ Pebble.addEventListener('showConfiguration', function(e) {
 // Order of fields must match the struct definition exactly.
 function encodeSettings(config) {
   var buf = [];
-  buf.push(3); // version
+  buf.push(4); // version (must match SETTINGS_VERSION in main.c)
   buf.push(config.use24h ? 1 : 0);
   var df = config.dateFormat || '';
   for (var i = 0; i < 20; i++) buf.push(i < df.length ? df.charCodeAt(i) : 0);
@@ -319,12 +324,6 @@ function encodeSettings(config) {
   buf.push(config.fgNight || 0);
   buf.push(config.bgNight || 0);
   buf.push(config.useGPS ? 1 : 0);
-  var lat = config.latitude || 0;
-  buf.push(lat & 0xFF); buf.push((lat >> 8) & 0xFF);
-  buf.push((lat >> 16) & 0xFF); buf.push((lat >> 24) & 0xFF);
-  var lon = config.longitude || 0;
-  buf.push(lon & 0xFF); buf.push((lon >> 8) & 0xFF);
-  buf.push((lon >> 16) & 0xFF); buf.push((lon >> 24) & 0xFF);
   var ln = config.locationStr || '';
   for (var i = 0; i < 40; i++) buf.push(i < ln.length ? ln.charCodeAt(i) : 0);
   return buf;
@@ -351,17 +350,12 @@ function decodeSettings(buf) {
   cfg.fgNight = buf[pos++];
   cfg.bgNight = buf[pos++];
   cfg.useGPS = buf[pos++];
-  cfg.latitude = buf[pos] | (buf[pos+1] << 8) | (buf[pos+2] << 16) | (buf[pos+3] << 24);
-  pos += 4;
-  cfg.longitude = buf[pos] | (buf[pos+1] << 8) | (buf[pos+2] << 16) | (buf[pos+3] << 24);
-  pos += 4;
   var ln = '';
   for (var i = 0; i < 40; i++) { var c = buf[pos++]; if (c) ln += String.fromCharCode(c); }
   cfg.locationStr = ln;
   return cfg;
 }
 
-// Called when the configuration page is closed. Parses the returned JSON config,
 // Called when the configuration page is closed. Parses the returned JSON config,
 // caches it, sends quadrant and settings blob to the watchface, and triggers weather fetch.
 Pebble.addEventListener('webviewclosed', function(e) {
@@ -396,8 +390,6 @@ Pebble.addEventListener('webviewclosed', function(e) {
         locationData.lat = lat;
         locationData.lon = lon;
         locationData.name = name;
-        cachedSettings.latitude = Math.round(lat * 10000);
-        cachedSettings.longitude = Math.round(lon * 10000);
         fetchWeatherFromAPI(lat, lon);
       });
     }
